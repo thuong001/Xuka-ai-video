@@ -15,10 +15,12 @@ main{max-width:650px;margin:25px auto;padding:18px}
 .card{background:#141d38;border:1px solid #30446e;border-radius:18px;padding:20px;margin-bottom:18px}
 h2{font-size:18px;margin-top:0}
 input,textarea,select{width:100%;padding:14px;margin-top:10px;background:#080f24;color:white;border:1px solid #43577d;border-radius:10px;font-size:15px}
-textarea{min-height:110px;resize:vertical}
+textarea{min-height:110px}
 button{width:100%;padding:16px;border:0;border-radius:12px;background:linear-gradient(90deg,#087cf0,#8b45f5);color:white;font-weight:bold;font-size:17px;margin-top:15px}
+button:disabled{opacity:.5}
 #preview{width:100%;max-height:350px;object-fit:contain;border-radius:12px;margin-top:15px;display:none}
 #status{color:#ffd36a;line-height:1.6}
+video{width:100%;margin-top:12px}
 footer{text-align:center;color:#8999b9;padding:25px}
 </style>
 </head>
@@ -30,8 +32,9 @@ footer{text-align:center;color:#8999b9;padding:25px}
 <main>
 <div class="card">
 <h2>1. Chọn ảnh của bạn</h2>
-<input type="file" id="photo" accept="image/*">
+<input type="file" id="photo" accept="image/jpeg,image/png,image/webp">
 <img id="preview" alt="Ảnh xem trước">
+<p>Hỗ trợ JPG, PNG, WEBP. Tối đa 10 MB.</p>
 </div>
 <div class="card">
 <h2>2. Mô tả video muốn tạo</h2>
@@ -43,43 +46,102 @@ footer{text-align:center;color:#8999b9;padding:25px}
 <option value="5">5 giây</option>
 <option value="10">10 giây</option>
 </select>
-<select id="ratio">
-<option value="16:9">Ngang 16:9</option>
-<option value="9:16">Dọc 9:16</option>
-<option value="1:1">Vuông 1:1</option>
-</select>
 <button id="create">✨ TẠO VIDEO AI</button>
 <p id="status">Sẵn sàng nhận ảnh và mô tả của bạn.</p>
 </div>
 <div class="card">
 <h2>4. Video của bạn</h2>
-<p id="result">Video sẽ xuất hiện ở đây khi kết nối được máy chủ AI.</p>
-<video id="video" controls style="display:none;width:100%"></video>
+<p id="result">Video sẽ xuất hiện ở đây sau khi tạo xong.</p>
+<video id="video" controls style="display:none"></video>
 <a id="download" style="display:none;color:#65d8ff" download="xuka-video.mp4">Tải video MP4</a>
 </div>
 </main>
 <footer>© XUKA AI VIDEO</footer>
 <script>
-const photo=document.getElementById('photo');
-const preview=document.getElementById('preview');
-const status=document.getElementById('status');
-photo.addEventListener('change',()=>{
+const SERVER="https://xuka-ai-video.thuongymy.workers.dev";
+const photo=document.getElementById("photo");
+const preview=document.getElementById("preview");
+const statusText=document.getElementById("status");
+const create=document.getElementById("create");
+const video=document.getElementById("video");
+const download=document.getElementById("download");
+
+photo.addEventListener("change",()=>{
  const file=photo.files[0];
  if(!file)return;
  preview.src=URL.createObjectURL(file);
- preview.style.display='block';
- status.textContent='Đã chọn ảnh: '+file.name;
+ preview.style.display="block";
+ statusText.textContent="Đã chọn ảnh: "+file.name;
 });
-document.getElementById('create').addEventListener('click',()=>{
- if(!photo.files.length){
-  status.textContent='Vui lòng chọn ảnh trước.';
-  return;
+
+create.addEventListener("click",async()=>{
+ const file=photo.files[0];
+ const prompt=document.getElementById("prompt").value.trim();
+ const duration=document.getElementById("duration").value;
+
+ if(!file){statusText.textContent="Vui lòng chọn ảnh.";return;}
+ if(!prompt){statusText.textContent="Vui lòng nhập mô tả video.";return;}
+
+ create.disabled=true;
+ video.style.display="none";
+ download.style.display="none";
+ statusText.textContent="Đang gửi ảnh và yêu cầu tạo video...";
+
+ try{
+  const form=new FormData();
+  form.append("image",file);
+  form.append("prompt",prompt);
+  form.append("duration",duration);
+
+  const response=await fetch(SERVER+"/api/generate",{
+   method:"POST",
+   body:form
+  });
+  const data=await response.json();
+
+  if(!response.ok)throw new Error(data.error||"Không gửi được yêu cầu.");
+
+  if(!data.id)throw new Error("Máy chủ chưa trả về mã video.");
+
+  statusText.textContent="Đã gửi yêu cầu. Đang chờ AI tạo video...";
+
+  let completed=false;
+
+  for(let i=0;i<120;i++){
+   await new Promise(resolve=>setTimeout(resolve,5000));
+
+   const check=await fetch(SERVER+"/api/status?id="+encodeURIComponent(data.id));
+   const result=await check.json();
+
+   if(!check.ok)throw new Error(result.error||"Không kiểm tra được video.");
+
+   const state=String(result.status||"").toLowerCase();
+
+   if(state==="complete"||state==="completed"){
+    if(!result.video)throw new Error("Video hoàn thành nhưng chưa có đường dẫn tải.");
+    video.src=result.video;
+    video.style.display="block";
+    download.href=result.video;
+    download.style.display="inline-block";
+    statusText.textContent="🎉 Đã tạo video thành công!";
+    document.getElementById("result").textContent="Video AI của bạn đã sẵn sàng.";
+    completed=true;
+    break;
+   }
+
+   if(state==="error"||state==="failed"){
+    throw new Error(result.error||"AI không tạo được video.");
+   }
+
+   statusText.textContent="AI đang tạo video... Trạng thái: "+(result.status||"đang xử lý");
+  }
+
+  if(!completed)statusText.textContent="Video vẫn đang xử lý. Hãy thử kiểm tra lại sau.";
+ }catch(error){
+  statusText.textContent="Lỗi: "+error.message;
+ }finally{
+  create.disabled=false;
  }
- if(!document.getElementById('prompt').value.trim()){
-  status.textContent='Vui lòng nhập mô tả video.';
-  return;
- }
- status.textContent='Đã nhận ảnh và câu lệnh. Chưa kết nối máy chủ AI tạo video. Chưa có video MP4 được tạo.';
 });
 </script>
 </body>
