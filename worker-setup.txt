@@ -1,0 +1,17 @@
+
+XUKA AI VIDEO
+
+Cloudflare Worker: xuka-ai-video
+
+API Secret:
+MAGIC_HOUR_API_KEY
+
+Website:
+https://thuong001.github.io/xuka-ai-video/
+
+Mục đích:
+Kết nối website XUKA AI VIDEO với máy chủ tạo video AI Magic Hour.
+
+Lưu ý:
+API Key phải được lưu trong Cloudflare Secrets.
+Không công khai API Key trên GitHub.
